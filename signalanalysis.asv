@@ -1,0 +1,111 @@
+clc; clear; close all;
+
+%% ===============================
+% 1. LOAD CSV
+%% ===============================
+
+filename = '/home/rp/Desktop/paper2IMP/data/T_1/T_11/T_111.csv';   % <-- change this
+data = readmatrix(filename);
+
+if size(data,2) < 2
+    error('CSV must contain TX and RX columns');
+end
+
+tx = data(:,1);
+rx = data(:,2);
+
+tx = tx(:);
+rx = rx(:);
+
+fs = 45E+6;   % <-- set your real sampling frequency
+N  = length(tx);
+t  = (0:N-1)/fs;
+
+%% ===============================
+% 2. PREPROCESSING
+%% ===============================
+
+tx = tx - mean(tx);
+rx = rx - mean(rx);
+
+tx = tx / max(abs(tx));
+rx = rx / max(abs(rx));
+
+%% ===============================
+% 3. CREATE FAULT SIGNAL (Difference)
+%% ===============================
+
+x = rx - tx;
+x = x - mean(x);
+
+figure;
+subplot(3,1,1)
+plot(t, tx); title('TX');
+
+subplot(3,1,2)
+plot(t, rx); title('RX');
+
+subplot(3,1,3)
+plot(t, x); title('Difference Signal (RX - TX)');
+
+%% ===============================
+% 4. APPLY VMD (First Stage of JASD)
+%% ===============================
+
+alpha = 1000;
+tau   = 0;
+K     = 5;
+DC    = 0;
+init  = 1;
+tol   = 1e-6;
+
+[u, ~, ~] = VMD(x, alpha, tau, K, DC, init, tol);
+IMFs = u';
+
+%% ===============================
+% 5. CORRELATION-BASED SELECTION (Ri > 0.25)
+%% ===============================
+
+selected_IMFs = [];
+for i = 1:K
+    Ri = corr(x, IMFs(:,i));
+    fprintf('IMF %d correlation = %.4f\n', i, Ri);
+
+    if Ri > 0.25
+        selected_IMFs = [selected_IMFs IMFs(:,i)];
+    end
+end
+
+x_rec = sum(selected_IMFs,2);
+
+figure;
+plot(t, x_rec);
+title('Reconstructed Signal After VMD Selection');
+
+%% ===============================
+% 6. ENVELOPE SPECTRUM (Fault Feature Extraction)
+%% ===============================
+
+env = abs(hilbert(x_rec));
+f = (0:N-1)*(fs/N);
+env_fft = abs(fft(env));
+
+figure;
+plot(f, env_fft);
+xlim([0 fs/4]);
+title('Envelope Spectrum (JASD Output)');
+xlabel('Frequency (Hz)');
+ylabel('Amplitude');
+
+%% ===============================
+% 7. SHOW SELECTED IMFs
+%% ===============================
+
+figure;
+for i = 1:size(selected_IMFs,2)
+    subplot(size(selected_IMFs,2),1,i)
+    plot(selected_IMFs(:,i));
+    title(['Selected IMF ', num2str(i)]);
+end
+
+disp('JASD processing completed.');
